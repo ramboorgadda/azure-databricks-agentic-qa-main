@@ -1,4 +1,4 @@
-name: CI
+name: dev
 
 # The eval job needs Azure OIDC (to reach Databricks Agent Evaluation's hosted judges) and a
 # GROQ_API_KEY secret (to run the agent + ingestion against the golden set). Required repo
