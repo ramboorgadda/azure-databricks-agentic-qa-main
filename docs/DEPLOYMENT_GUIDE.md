@@ -364,7 +364,9 @@ gh secret set DATABRICKS_HOST --env dev --repo <owner>/<repo> --body "https://<w
 gh secret set KEY_VAULT_NAME --env dev --repo <owner>/<repo> --body "<your-vault-name>"
 ```
 
-`KEY_VAULT_NAME` lets CD read the Groq key from Key Vault at deploy time (5.2b). For that,
+`KEY_VAULT_NAME` lets CD read the Groq key from Key Vault at deploy time (5.2b). Alternatively,
+provide `key_vault_name` when manually running CD; it overrides the environment secret.
+If neither is set, the deploy stops with a configuration error. For the lookup,
 the app registration also needs read access to the vault's secrets: **Key vault → Access
 policies → + Create → Secret permissions: Get → Principal: your app registration from
 4.1 → Create.**
@@ -424,12 +426,12 @@ of those you should **leave alone** (see the last table). Here's the full pictur
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Catalog `policypilot_dev`, schema `filings`      | `src/policypilot/config.py` (`UC_CATALOG`, `UC_SCHEMA`), `databricks.yml` (`targets.dev.variables.catalog`), `notebooks/seed_chunks_table.py` (`CATALOG`, `SCHEMA`), the `GRANT` SQL in 4.5 / Part 10 |
 | Vector Search endpoint `policypilot-vs-endpoint` | `src/policypilot/config.py` (`VECTOR_SEARCH_ENDPOINT`)                                                                                                                                                |
-| Key Vault secret `groq-api-key`                  | `.github/workflows/cd.yml` ("Read Groq API key from Key Vault" step); vault name comes from the `KEY_VAULT_NAME` GitHub secret                                                                        |
+| Key Vault secret `groq-api-key`                  | `.github/workflows/cd.yml` ("Read Groq API key from Key Vault" step); vault name comes from the dispatch input or `KEY_VAULT_NAME` GitHub secret                                                    |
 | Model service `gpt-oss` in schema `filings`      | `resources/ai_gateway.yml` (`model_service_id`, `parent`) **and** `src/policypilot/config.py` (`AI_GATEWAY_MODEL_SERVICE`) — keep the two in sync                                                     |
 
 
 The Key Vault name, resource group, and Entra app registration name live only in the Azure
-Portal and GitHub secrets (Parts 3–4) — nothing in the repo references them.
+Portal and GitHub configuration (Parts 3–4) — nothing in the repo hardcodes them.
 
 **Leave as-is** — these `<REPLACE_WITH_...>` placeholders are intentionally unfilled and
 don't block a `dev` deploy:
@@ -580,6 +582,9 @@ on:
     inputs:
       target:
         default: dev
+      key_vault_name:
+        required: false
+        type: string
 permissions:
   id-token: write
   contents: read
@@ -595,9 +600,13 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Read Groq API key from Key Vault     # feeds ${var.groq_api_key} (5.2b)
+        env:
+          KEY_VAULT_NAME: ${{ inputs.key_vault_name || secrets.KEY_VAULT_NAME }}
         run: |
-          key=$(az keyvault secret show --vault-name "${{ secrets.KEY_VAULT_NAME }}" \
+          [ -n "$KEY_VAULT_NAME" ] || { echo "::error::Set KEY_VAULT_NAME or provide key_vault_name."; exit 1; }
+          key=$(az keyvault secret show --vault-name "$KEY_VAULT_NAME" \
             --name groq-api-key --query value -o tsv)
+          [ -n "$key" ] || { echo "groq-api-key is empty in Key Vault"; exit 1; }
           echo "::add-mask::$key"
           echo "BUNDLE_VAR_groq_api_key=$key" >> "$GITHUB_ENV"
       - uses: databricks/setup-cli@main
@@ -653,7 +662,8 @@ if host and not host.startswith("http"):
 Trigger it: **GitHub repo → Actions → CD workflow → Run workflow** (branch `main`,
 target `dev`). It logs in with OIDC, reads the Groq key from Key Vault, validates, and runs
 `bundle deploy`. That creates the app (registered but **not started**, see Part 11) and
-the `groq` provider service and `gpt-oss` model service.
+the `groq` provider service and `gpt-oss` model service. If the `KEY_VAULT_NAME`
+environment secret is not configured, enter the vault name in `key_vault_name`.
 
 ### 6.1 Expect the first run to fail once
 

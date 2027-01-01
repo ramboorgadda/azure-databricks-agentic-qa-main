@@ -3,7 +3,8 @@ name: CD (Databricks Asset Bundle)
 # Manual dispatch. Required environment secrets (per target):
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (federated identity, no PAT)
 #   DATABRICKS_HOST
-#   KEY_VAULT_NAME — vault holding `groq-api-key`; the OIDC app needs Get on its secrets.
+#   KEY_VAULT_NAME — vault holding `groq-api-key`, or provide it at dispatch.
+#     The OIDC app needs Get on its secrets.
 #     The key is read at deploy time and passed to the bundle as BUNDLE_VAR_groq_api_key
 #     (resources/ai_gateway.yml), so it's never stored in GitHub.
 
@@ -14,6 +15,10 @@ on:
         description: "Bundle target to deploy (dev/staging/prod)"
         required: true
         default: dev
+      key_vault_name:
+        description: "Key Vault name (overrides the KEY_VAULT_NAME environment secret)"
+        required: false
+        type: string
 
 permissions:
   id-token: write # required for OIDC
@@ -34,8 +39,11 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Read Groq API key from Key Vault
+        env:
+          KEY_VAULT_NAME: ${{ inputs.key_vault_name || secrets.KEY_VAULT_NAME }}
         run: |
-          key=$(az keyvault secret show --vault-name "${{ secrets.KEY_VAULT_NAME }}" \
+          [ -n "$KEY_VAULT_NAME" ] || { echo "::error::Set the KEY_VAULT_NAME secret for the selected environment or provide key_vault_name when dispatching."; exit 1; }
+          key=$(az keyvault secret show --vault-name "$KEY_VAULT_NAME" \
             --name groq-api-key --query value -o tsv)
           [ -n "$key" ] || { echo "groq-api-key is empty in Key Vault"; exit 1; }
           echo "::add-mask::$key"
