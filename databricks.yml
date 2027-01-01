@@ -15,7 +15,7 @@ include:
 variables:
   catalog:
     description: Unity Catalog catalog name for this environment
-    default: topsecretcatalog
+    default: topsecretcatlog
   groq_api_key:
     description: >-
       Groq API key for the Unity Gateway model provider service (resources/ai_gateway.yml).
@@ -30,11 +30,11 @@ targets:
     mode: development
     default: true
     workspace:
-      host:  https://adb-7405614181918800.0.azuredatabricks.net
+      host:  https://adb-7405610250714830.10.azuredatabricks.net
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:
-      catalog: topsecretcatalog
-      admin_user: yashstudy02@gmail.com
+      catalog: topsecretcatlog
+      admin_user: ramboorgadda@gmail.com
 
   staging:
     mode: production
