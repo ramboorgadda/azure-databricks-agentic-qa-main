@@ -341,6 +341,23 @@ overrides the branch-based subject. Set:
 - **GitHub environment name**: `dev` (matching what you'll create in step 4.4)
 - Leave Audience as default (`api://AzureADTokenExchange`)
 
+The CI `agent-eval` job uses a separate GitHub environment, `ci`, so the `dev`
+credential does not authorize it. Add another federated credential to the Entra app
+identified by the `ci` environment's `AZURE_CLIENT_ID`, with issuer
+`https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`,
+and the exact subject emitted by the CI job. For
+[run 53079876742](https://github.com/ramboorgadda/azure-databricks-agentic-qa-main/actions/runs/53079876742)
+it was:
+
+```text
+repo:ramboorgadda@151973368/azure-databricks-agentic-qa-main@1517037308:environment:ci
+```
+
+Check the `azure/login` log for the current subject rather than assuming the `dev`
+subject or a branch subject. The issuer, audience, and subject must all match the
+credential. This trust is configured in Entra ID; a workflow edit alone cannot fix
+`AADSTS700213`.
+
 
 
 ### 4.3 Role assignment on the resource group
@@ -363,6 +380,12 @@ gh secret set AZURE_SUBSCRIPTION_ID --env dev --repo <owner>/<repo> --body "<sub
 gh secret set DATABRICKS_HOST --env dev --repo <owner>/<repo> --body "https://<workspace-url>"
 gh secret set KEY_VAULT_NAME --env dev --repo <owner>/<repo> --body "<your-vault-name>"
 ```
+
+For CI, create the `ci` environment and configure `AZURE_CLIENT_ID`,
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `DATABRICKS_HOST`, and `GROQ_API_KEY`
+as secrets available to that environment. The failed `agent-eval` run also showed an
+empty `GROQ_API_KEY`; configure it before rerunning. The CI identity must also have
+Databricks workspace access as described in 4.5.
 
 `KEY_VAULT_NAME` lets CD read the Groq key from Key Vault at deploy time (5.2b). For that,
 the app registration also needs read access to the vault's secrets: **Key vault → Access
