@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
+import os
 import time
 import mlflow
 from mlflow.entities import Document, SpanType
@@ -59,7 +60,7 @@ class _TracedVectorStore:
 def load_golden_dataset() -> list[dict]:
     return [json.loads(line) for line in GOLDEN_PATH.read_text().splitlines() if line.strip()]
 
-import os
+
 limit = int(os.getenv("EVAL_LIMIT", "3"))
 dataset = load_golden_dataset()[:limit]
 print(f"Evaluating {len(dataset)} questions")
