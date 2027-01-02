@@ -46,7 +46,7 @@ class DatabricksGatewayLLMClient:
 
         self._client = WorkspaceClient()
         self._model_service = model_service
-
+    
     def complete(self, system: str, messages: list[dict]) -> str:
         response = self._client.api_client.do(
             "POST",

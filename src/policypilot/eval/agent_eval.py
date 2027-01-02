@@ -15,7 +15,8 @@ same as the app), so it never depends on a live Databricks Vector Search endpoin
 from __future__ import annotations
 
 import json
-
+import threading
+import time
 import mlflow
 from mlflow.entities import Document, SpanType
 from mlflow.genai.scorers import RelevanceToQuery, RetrievalGroundedness, Safety, scorer
@@ -28,6 +29,7 @@ from policypilot.retrieval.base import SearchResult, VectorStore
 
 GOLDEN_PATH = REPO_ROOT / "src" / "policypilot" / "eval" / "golden_dataset.jsonl"
 
+JUDGE_MODEL = "groq:/openai/gpt-oss-20b"
 
 class _TracedVectorStore:
     """Wraps a VectorStore so `search` is recorded as a RETRIEVER trace span — the shape
@@ -41,8 +43,8 @@ class _TracedVectorStore:
         self._inner.upsert(ids, texts, metadatas)
 
     @mlflow.trace(span_type=SpanType.RETRIEVER)
-    def search(self, query: str, k: int = 5) -> list[SearchResult]:
-        results = self._inner.search(query, k=k)
+    def search(self, query: str, k: int = 3,ticker = None) -> list[SearchResult]:
+        results = self._inner.search(query, k=k, ticker=ticker)
         span = mlflow.get_current_active_span()
         if span is not None:
             span.set_outputs(
@@ -57,6 +59,12 @@ class _TracedVectorStore:
 def load_golden_dataset() -> list[dict]:
     return [json.loads(line) for line in GOLDEN_PATH.read_text().splitlines() if line.strip()]
 
+import os
+os.environ["MLFLOW_GENAI_EVAL_MAX_WORKERS"] = "1"
+limit = int(os.getenv("EVAL_LIMIT", "3"))
+dataset = load_golden_dataset()[:limit]
+print(f"Evaluating {len(dataset)} questions")
+
 
 @scorer
 def citation_present(outputs: str) -> bool:
@@ -66,11 +74,14 @@ def citation_present(outputs: str) -> bool:
 
 def _build_predict_fn(llm: LLMClient, store: VectorStore):
     traced_store = _TracedVectorStore(store)
+    lock = threading.Lock()
 
     @mlflow.trace(span_type=SpanType.AGENT)
     def predict(question: str) -> str:
-        result = ask(llm, traced_store, question)
-        return result["final_answer"]
+        time.sleep(30)  # starting value; tune to your Groq limit
+        with lock:
+            result = ask(llm, traced_store, question)
+            return result["final_answer"]
 
     return predict
 
@@ -79,7 +90,9 @@ def run_agent_eval() -> dict:
     settings = get_settings()
     if not settings.groq_api_key:
         raise RuntimeError("GROQ_API_KEY is not set — required to run the agent.")
-
+    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    mlflow.set_experiment("policypilot-eval")
+    print("Tracking:", mlflow.get_tracking_uri())
     llm = get_llm_client()
     store = get_vector_store()
     dataset = load_golden_dataset()
@@ -90,7 +103,12 @@ def run_agent_eval() -> dict:
     results = mlflow.genai.evaluate(
         data=data,
         predict_fn=predict_fn,
-        scorers=[Safety(), RelevanceToQuery(), RetrievalGroundedness(), citation_present],
+        scorers=[
+            Safety(model=JUDGE_MODEL),
+            RelevanceToQuery(model=JUDGE_MODEL),
+            RetrievalGroundedness(model=JUDGE_MODEL),
+            citation_present,
+        ],
     )
 
     print(f"\nQuestions evaluated: {len(data)}")
