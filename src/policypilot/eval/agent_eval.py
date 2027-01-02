@@ -60,7 +60,6 @@ def load_golden_dataset() -> list[dict]:
     return [json.loads(line) for line in GOLDEN_PATH.read_text().splitlines() if line.strip()]
 
 import os
-os.environ["MLFLOW_GENAI_EVAL_MAX_WORKERS"] = "1"
 limit = int(os.getenv("EVAL_LIMIT", "3"))
 dataset = load_golden_dataset()[:limit]
 print(f"Evaluating {len(dataset)} questions")
