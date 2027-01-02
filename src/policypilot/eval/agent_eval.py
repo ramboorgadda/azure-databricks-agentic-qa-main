@@ -15,9 +15,10 @@ same as the app), so it never depends on a live Databricks Vector Search endpoin
 from __future__ import annotations
 
 import json
-import threading
 import os
+import threading
 import time
+
 import mlflow
 from mlflow.entities import Document, SpanType
 from mlflow.genai.scorers import RelevanceToQuery, RetrievalGroundedness, Safety, scorer
